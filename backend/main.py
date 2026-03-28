@@ -1,62 +1,106 @@
 """
 The Trust Engine — FastAPI Backend
-Real-time hybrid AI system for fake review & bot network detection.
+Real-time review analysis with hybrid ML scoring and WebSocket broadcast.
 """
 
-import os
-import asyncio
 import json
-from typing import Set, Optional
+import asyncio
 from contextlib import asynccontextmanager
-
-import numpy as np
-import pandas as pd
-import joblib
-import shap
+from typing import Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
+import uvicorn
 
-import db
+from database import init_db, upsert_product, insert_review, get_reviews_by_product
+from database import get_all_products, get_product_metrics, update_human_review
+from ml.hybrid_scorer import score_review
 
-# ─── Paths ───────────────────────────────────────────────────────────────────
-MODEL_PATH = os.path.join(os.path.dirname(__file__), "models", "xgb_model.pkl")
-FEATURES = ["account_age_days", "daily_post_velocity"]
 
-# ─── Global state (loaded at startup) ────────────────────────────────────────
-xgb_model = None
-shap_explainer = None
-nlp_pipeline = None
+# ─── WebSocket Connection Manager ──────────────────────────────────────────────
 
+class ConnectionManager:
+    """Manages WebSocket connections for real-time dashboard updates."""
+    
+    def __init__(self):
+        self.active_connections: list[WebSocket] = []
+    
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        self.active_connections.append(websocket)
+        print(f"📡 Dashboard connected ({len(self.active_connections)} active)")
+    
+    def disconnect(self, websocket: WebSocket):
+        self.active_connections.remove(websocket)
+        print(f"📡 Dashboard disconnected ({len(self.active_connections)} active)")
+    
+    async def broadcast(self, data: dict):
+        """Fan-out broadcast to all connected dashboards."""
+        disconnected = []
+        for connection in self.active_connections:
+            try:
+                await connection.send_json(data)
+            except Exception:
+                disconnected.append(connection)
+        for conn in disconnected:
+            self.active_connections.remove(conn)
+
+
+manager = ConnectionManager()
+
+
+# ─── Pydantic Models ───────────────────────────────────────────────────────────
+
+class ReviewInput(BaseModel):
+    text: str
+    author: str = "Anonymous"
+    star_rating: float = 3.0
+    is_verified: bool = False
+    # Optional metadata (extension may not always have these)
+    account_age_days: Optional[int] = 365
+    post_velocity: Optional[float] = 1.0
+    avg_review_length: Optional[int] = None
+    rating_variance: Optional[float] = 1.0
+
+class ScanRequest(BaseModel):
+    product_name: str
+    platform: str  # amazon | flipkart | myntra
+    product_url: str = ""
+    reviews: list[ReviewInput]
+
+class ReportRequest(BaseModel):
+    reason: str = "User reported inaccuracy"
+
+
+# ─── App Lifecycle ─────────────────────────────────────────────────────────────
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Load ML models on startup."""
-    global xgb_model, shap_explainer, nlp_pipeline
-
-    print("🔄 Loading XGBoost model...")
-    xgb_model = joblib.load(MODEL_PATH)
-
-    print("🔄 Initializing SHAP explainer...")
-    shap_explainer = shap.TreeExplainer(xgb_model)
-
-    print("🔄 Loading Hugging Face sentiment pipeline...")
-    from transformers import pipeline as hf_pipeline
-    nlp_pipeline = hf_pipeline(
-        "sentiment-analysis",
-        model="distilbert-base-uncased-finetuned-sst-2-english",
-    )
-
-    print("✅ All models loaded successfully!")
+    """Initialize DB and load ML models on startup."""
+    await init_db()
+    
+    # Pre-load ML models
+    print("🔄 Loading ML models...")
+    try:
+        from ml.metadata_model import load_model as load_metadata
+        from ml.nlp_model import load_model as load_nlp
+        load_metadata()
+        load_nlp()
+        app.state.models_loaded = True
+        print("✅ All models loaded successfully!")
+    except Exception as e:
+        print(f"⚠️ Model loading error (will retry on first request): {e}")
+        app.state.models_loaded = False
+    
     yield
-    print("🛑 Shutting down...")
 
 
-# ─── App ─────────────────────────────────────────────────────────────────────
+# ─── FastAPI App ───────────────────────────────────────────────────────────────
+
 app = FastAPI(
     title="The Trust Engine",
-    description="Real-time fake review & bot network detection",
-    version="1.0.0",
+    description="Real-time hybrid AI fake review detection",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -68,182 +112,160 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ─── WebSocket Manager ──────────────────────────────────────────────────────
-connected_clients: Set[WebSocket] = set()
 
+# ─── Routes ────────────────────────────────────────────────────────────────────
 
-async def broadcast(data: dict):
-    """Broadcast JSON to all connected WebSocket clients."""
-    message = json.dumps(data, default=str)
-    disconnected = set()
-    for ws in connected_clients:
-        try:
-            await ws.send_text(message)
-        except Exception:
-            disconnected.add(ws)
-    connected_clients.difference_update(disconnected)
-
-
-# ─── Pydantic Models ────────────────────────────────────────────────────────
-class ScanReviewRequest(BaseModel):
-    product_id: str
-    review_text: str
-    author_id: str
-    account_age_days: int = Field(ge=0)
-    daily_post_velocity: float = Field(ge=0)
-
-
-class ScanReviewResponse(BaseModel):
-    id: int
-    product_id: str
-    review_text: str
-    author_id: str
-    account_age_days: int
-    daily_post_velocity: float
-    ai_trust_score: float
-    flag_reason: Optional[str]
-    is_human_reviewed: bool
-    timestamp: str
-    sentiment: dict
-
-
-class ReportRequest(BaseModel):
-    review_id: int
-
-
-# ─── Scoring Logic ──────────────────────────────────────────────────────────
-def compute_trust_score(request: ScanReviewRequest) -> dict:
-    """
-    Combine Hugging Face sentiment + XGBoost bot probability into a trust score.
-    Returns dict with trust_score, flag_reason, and sentiment details.
-    """
-    # 1. NLP Sentiment Analysis
-    sentiment_result = nlp_pipeline(request.review_text[:512])[0]
-    sentiment_label = sentiment_result["label"]       # POSITIVE or NEGATIVE
-    sentiment_conf = sentiment_result["score"]        # 0.0 - 1.0
-
-    # 2. XGBoost Bot Probability
-    features_df = pd.DataFrame([{
-        "account_age_days": request.account_age_days,
-        "daily_post_velocity": request.daily_post_velocity,
-    }])
-    bot_prob = float(xgb_model.predict_proba(features_df)[0][1])  # P(bot)
-
-    # 3. SHAP Explanation
-    shap_values = shap_explainer.shap_values(features_df)
-    feature_contributions = dict(zip(FEATURES, shap_values[0]))
-    top_feature = max(feature_contributions, key=lambda k: abs(feature_contributions[k]))
-    top_value = feature_contributions[top_feature]
-
-    flag_reasons = []
-    if request.account_age_days < 30:
-        flag_reasons.append(f"Very new account ({request.account_age_days} days)")
-    if request.daily_post_velocity > 10:
-        flag_reasons.append(f"Anomalous post velocity ({request.daily_post_velocity}/day)")
-    if bot_prob > 0.7:
-        flag_reasons.append(f"High bot probability ({bot_prob:.0%})")
-    
-    # We no longer flag negative sentiment as a reason to lower trust. 
-    # Instead, we might flag suspiciously extreme positive sentiment from risky accounts
-    if sentiment_label == "POSITIVE" and sentiment_conf > 0.95 and bot_prob > 0.5:
-        flag_reasons.append("Suspiciously extreme positive sentiment")
-
-    if not flag_reasons:
-        if top_value > 0 and bot_prob > 0.5:
-            flag_reasons.append(f"SHAP: {top_feature} is anomalous")
-        else:
-            flag_reasons.append("None")
-
-    flag_reason = "; ".join(flag_reasons)
-
-    # 4. Combined Trust Score (0-100, higher = more trustworthy)
-    #    Trust score is primarily based on the model's confidence it is NOT a bot.
-    #    We do not penalize negative sentiment.
-    trust_score = round((1.0 - bot_prob) * 100, 1)
-    trust_score = max(0.0, min(100.0, trust_score))
-
+@app.get("/health")
+async def health_check():
     return {
-        "trust_score": trust_score,
-        "flag_reason": flag_reason,
-        "sentiment": {
-            "label": sentiment_label,
-            "confidence": round(sentiment_conf, 4),
-        },
-        "bot_probability": round(bot_prob, 4),
+        "status": "healthy",
+        "models_loaded": getattr(app.state, "models_loaded", False),
+        "websocket_clients": len(manager.active_connections),
     }
 
 
-# ─── API Endpoints ──────────────────────────────────────────────────────────
-@app.post("/api/scan-review", response_model=ScanReviewResponse)
-async def scan_review(request: ScanReviewRequest):
-    """Analyze a review using NLP + ML and return trust assessment."""
-    # Compute scores
-    result = compute_trust_score(request)
+@app.post("/api/scan-review")
+async def scan_review(request: ScanRequest):
+    """
+    Main endpoint: accepts a batch of reviews, scores each with the hybrid ML
+    pipeline, stores results in DB, broadcasts to dashboard via WebSocket.
+    """
+    if not request.reviews:
+        raise HTTPException(status_code=400, detail="No reviews provided")
 
-    # Save to database
-    record = db.insert_review(
-        product_id=request.product_id,
-        review_text=request.review_text,
-        author_id=request.author_id,
-        account_age_days=request.account_age_days,
-        daily_post_velocity=request.daily_post_velocity,
-        ai_trust_score=result["trust_score"],
-        flag_reason=result["flag_reason"],
+    # Upsert product
+    product_id = await upsert_product(
+        name=request.product_name,
+        platform=request.platform,
+        url=request.product_url,
     )
+    
+    results = []
+    
+    for review in request.reviews:
+        try:
+            # Score with hybrid model
+            trust_result = score_review(
+                review_text=review.text,
+                star_rating=review.star_rating,
+                is_verified=review.is_verified,
+                account_age_days=review.account_age_days or 365,
+                post_velocity=review.post_velocity or 1.0,
+                avg_review_length=review.avg_review_length or len(review.text),
+                rating_variance=review.rating_variance or 1.0,
+            )
+            
+            # Store in database
+            review_id = await insert_review(
+                product_id=product_id,
+                text=review.text,
+                author=review.author,
+                star_rating=review.star_rating,
+                is_verified=review.is_verified,
+                ai_trust_score=trust_result.trust_score,
+                flag_reason=trust_result.flag_reason,
+                metadata_score=trust_result.metadata_score,
+                nlp_score=trust_result.nlp_score,
+            )
+            
+            result = {
+                "review_id": review_id,
+                "author": review.author,
+                "star_rating": review.star_rating,
+                "trust_score": trust_result.trust_score,
+                "flag_reason": trust_result.flag_reason,
+                "is_suspicious": trust_result.is_suspicious,
+                "metadata_score": trust_result.metadata_score,
+                "nlp_score": trust_result.nlp_score,
+                "text_preview": review.text[:100] + "..." if len(review.text) > 100 else review.text,
+            }
+            results.append(result)
+            
+            # Broadcast to dashboard in real-time
+            await manager.broadcast({
+                "type": "new_review",
+                "product_id": product_id,
+                "product_name": request.product_name,
+                "platform": request.platform,
+                **result,
+            })
+        except Exception as e:
+            print(f"⚠️ Error scoring review by {review.author}: {e}")
+            # Return a fallback result so the batch doesn't fail
+            results.append({
+                "review_id": None,
+                "author": review.author,
+                "star_rating": review.star_rating,
+                "trust_score": 0.5,
+                "flag_reason": "Scoring error — manual review recommended",
+                "is_suspicious": False,
+                "metadata_score": 0.5,
+                "nlp_score": 0.5,
+                "text_preview": review.text[:100] + "..." if len(review.text) > 100 else review.text,
+            })
+    
+    return {
+        "product_id": product_id,
+        "product_name": request.product_name,
+        "platform": request.platform,
+        "reviews_scanned": len(results),
+        "suspicious_count": sum(1 for r in results if r["is_suspicious"]),
+        "results": results,
+    }
 
-    # Prepare response
-    response_data = {**record, "sentiment": result["sentiment"]}
 
-    # Broadcast to WebSocket clients
-    await broadcast({"type": "new_scan", "data": response_data})
+@app.get("/api/products")
+async def list_products():
+    """Get all scanned products with summary metrics."""
+    products = await get_all_products()
+    return {"products": products}
 
-    return response_data
+
+@app.get("/api/products/{product_id}/reviews")
+async def get_product_reviews(product_id: str):
+    """Get all reviews and metrics for a specific product."""
+    reviews = await get_reviews_by_product(product_id)
+    metrics = await get_product_metrics(product_id)
+    return {
+        "product_id": product_id,
+        "metrics": metrics,
+        "reviews": reviews,
+    }
 
 
-@app.post("/api/report-inaccuracy")
-async def report_inaccuracy(request: ReportRequest):
-    """Mark a review as human-reviewed (flagged as inaccurate by user)."""
-    success = db.mark_reviewed(request.review_id)
+@app.patch("/api/reviews/{review_id}/report")
+async def report_review(review_id: str, request: ReportRequest = None):
+    """Mark a review as human-reviewed (report inaccuracy)."""
+    success = await update_human_review(review_id)
     if not success:
         raise HTTPException(status_code=404, detail="Review not found")
-    return {"status": "ok", "review_id": request.review_id, "is_human_reviewed": True}
+    
+    # Broadcast the update
+    await manager.broadcast({
+        "type": "human_review",
+        "review_id": review_id,
+    })
+    
+    return {"status": "updated", "review_id": review_id}
 
 
-@app.get("/api/stats")
-async def get_stats():
-    """Return aggregate KPI stats for the dashboard."""
-    return db.get_stats()
+# ─── WebSocket Endpoint ───────────────────────────────────────────────────────
 
-
-@app.get("/api/reviews")
-async def get_reviews(limit: int = 50, offset: int = 0):
-    """Return recent review scan results."""
-    return db.get_all_reviews(limit=limit, offset=offset)
-
-
-@app.get("/api/scan-velocity")
-async def get_scan_velocity(hours: int = 24):
-    """Return scan volume bucketed by hour for the velocity chart."""
-    return db.get_scan_velocity(hours=hours)
-
-
-# ─── WebSocket ───────────────────────────────────────────────────────────────
-@app.websocket("/ws/dashboard-feed")
-async def dashboard_feed(websocket: WebSocket):
-    """WebSocket endpoint for real-time dashboard updates."""
-    await websocket.accept()
-    connected_clients.add(websocket)
-    print(f"📡 Dashboard client connected ({len(connected_clients)} total)")
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    """WebSocket for real-time dashboard updates."""
+    await manager.connect(websocket)
     try:
         while True:
-            # Keep connection alive; client can send pings
-            await websocket.receive_text()
+            # Keep connection alive, listen for pings
+            data = await websocket.receive_text()
+            if data == "ping":
+                await websocket.send_text("pong")
     except WebSocketDisconnect:
-        connected_clients.discard(websocket)
-        print(f"📡 Dashboard client disconnected ({len(connected_clients)} total)")
+        manager.disconnect(websocket)
 
 
-# ─── Health Check ────────────────────────────────────────────────────────────
-@app.get("/health")
-async def health():
-    return {"status": "healthy", "models_loaded": xgb_model is not None}
+# ─── Entry Point ───────────────────────────────────────────────────────────────
+
+if __name__ == "__main__":
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

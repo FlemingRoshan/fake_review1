@@ -11,6 +11,8 @@
     "resolveJsonModule": true,
     "declaration": true,
     "declarationMap": true,
+    "sourceMap": true,
+    "outDir": "./build",
     "baseUrl": ".",
     "paths": {
       "~*": [
@@ -20,8 +22,8 @@
   },
   "include": [
     ".plasmo/index.d.ts",
-    "src/**/*",
-    "*.ts"
+    "./**/*.ts",
+    "./**/*.tsx"
   ],
   "exclude": [
     "node_modules",

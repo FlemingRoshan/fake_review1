@@ -14,17 +14,42 @@
       "48": "./gen-assets/icon48.plasmo.png",
       "64": "./gen-assets/icon64.plasmo.png",
       "128": "./gen-assets/icon128.plasmo.png"
-    }
+    },
+    "default_popup": "./popup.html"
   },
   "version": "1.0.0",
   "author": "Trust Engine Team",
-  "name": "DEV | The Trust Engine",
-  "description": "Real-time fake review & bot detection for online shopping",
+  "name": "The Trust Engine",
+  "description": "Real-time fake review detection for Amazon, Flipkart & Myntra",
+  "background": {
+    "service_worker": "./static/background/index.ts"
+  },
   "permissions": [
+    "activeTab",
     "storage",
-    "activeTab"
+    "scripting"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.amazon.com/*",
+        "https://*.amazon.in/*",
+        "https://*.amazon.co.uk/*",
+        "https://*.flipkart.com/*",
+        "https://*.myntra.com/*"
+      ],
+      "js": [
+        "..\\contents\\trust-badge.ts"
+      ],
+      "run_at": "document_idle"
+    }
   ],
   "host_permissions": [
+    "https://*.amazon.com/*",
+    "https://*.amazon.in/*",
+    "https://*.amazon.co.uk/*",
+    "https://*.flipkart.com/*",
+    "https://*.myntra.com/*",
     "http://localhost:8000/*"
   ]
 }

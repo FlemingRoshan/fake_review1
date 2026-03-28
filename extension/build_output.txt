@@ -1,9 +1,0 @@
-🟣 Plasmo v0.90.5
-🔴 The Browser Extension Framework
-🔵 INFO   | Prepare to bundle the extension...
-🔵 INFO   | Building for target: chrome-mv3
-🟠 WARN   | No icon found in assets directory
-🔵 INFO   | Loaded environment variables from: []
-(node:24956) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
-(Use `node --trace-deprecation ...` to show where the warning was created)
-🔴 ERROR  | Failed to resolve './gen-assets/icon64.plasmo.png' from './.plasmo/chrome-mv3.plasmo.manifest.json'
