@@ -14,25 +14,15 @@
       "48": "./gen-assets/icon48.plasmo.png",
       "64": "./gen-assets/icon64.plasmo.png",
       "128": "./gen-assets/icon128.plasmo.png"
-    },
-    "default_popup": "./popup.html"
+    }
   },
   "version": "1.0.0",
   "author": "Trust Engine Team",
   "name": "DEV | The Trust Engine",
   "description": "Real-time fake review & bot detection for online shopping",
   "permissions": [
+    "storage",
     "activeTab"
-  ],
-  "content_scripts": [
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "..\\src\\contents\\scanner.ts"
-      ]
-    }
   ],
   "host_permissions": [
     "http://localhost:8000/*"
