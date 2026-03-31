@@ -1,0 +1,46 @@
+{
+  "timestamp": "2026-03-29T14:21:42.802916",
+  "model_version": "v3.0",
+  "dataset_size": 6000,
+  "test_size": 1200,
+  "accuracy": 0.9892,
+  "precision": 0.9753,
+  "recall": 0.9889,
+  "f1_score": 0.9821,
+  "confusion_matrix": {
+    "tn": 831,
+    "fp": 9,
+    "fn": 4,
+    "tp": 356
+  },
+  "cv_f1_mean": 0.9918,
+  "cv_acc_mean": 0.9918,
+  "xgb_accuracy": 0.9892,
+  "xgb_f1": 0.9821,
+  "feature_importance": {
+    "account_age_days": 0.1008,
+    "post_velocity": 0.1498,
+    "is_verified": 0.0183,
+    "avg_review_length": 0.1361,
+    "rating_variance": 0.4895,
+    "nlp_sentiment_score": 0.0338,
+    "nlp_sentiment_match": 0.0,
+    "nlp_anomaly_count": 0.0045,
+    "max_similarity": 0.0611,
+    "is_template_flag": 0.0061,
+    "burst_score": 0.0,
+    "is_burst_flag": 0.0
+  },
+  "best_hyperparameters": {
+    "max_depth": 4,
+    "n_estimators": 120,
+    "learning_rate": 0.09273523079690098,
+    "subsample": 0.677813674629166,
+    "colsample_bytree": 0.8812957413949389,
+    "min_child_weight": 6,
+    "gamma": 1.0633061633368617,
+    "reg_alpha": 1.1721648138033443,
+    "reg_lambda": 3.9506163581843574,
+    "scale_pos_weight": 1.345040505945796
+  }
+}

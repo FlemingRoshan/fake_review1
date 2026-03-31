@@ -75,7 +75,7 @@ h1 {
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
   padding: 8px 12px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   display: flex;
   justify-content: space-between;
   font-size: 12px;
@@ -88,6 +88,88 @@ h1 {
 .site-name {
   color: #00d4ff;
   font-weight: 600;
+}
+
+/* ─── Strictness Selector (v3.0) ─── */
+.strictness-selector {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+}
+
+.strictness-label {
+  font-size: 11px;
+  color: #888;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  flex-shrink: 0;
+}
+
+.strictness-options {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+}
+
+.strictness-btn {
+  flex: 1;
+  padding: 5px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #888;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-align: center;
+}
+
+.strictness-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ccc;
+}
+
+.strictness-btn.active {
+  color: #fff;
+}
+
+.strictness-btn.active.lenient {
+  background: rgba(0, 255, 136, 0.15);
+  border-color: rgba(0, 255, 136, 0.4);
+  color: #00ff88;
+  box-shadow: 0 0 8px rgba(0, 255, 136, 0.15);
+}
+
+.strictness-btn.active.normal {
+  background: rgba(255, 200, 0, 0.15);
+  border-color: rgba(255, 200, 0, 0.4);
+  color: #ffc800;
+  box-shadow: 0 0 8px rgba(255, 200, 0, 0.15);
+}
+
+.strictness-btn.active.strict {
+  background: rgba(255, 51, 102, 0.15);
+  border-color: rgba(255, 51, 102, 0.4);
+  color: #ff3366;
+  box-shadow: 0 0 8px rgba(255, 51, 102, 0.15);
+}
+
+/* ─── Auto-scan note ─── */
+.auto-scan-note {
+  text-align: center;
+  font-size: 10px;
+  color: #00d4ff;
+  opacity: 0.7;
+  margin-bottom: 12px;
+  padding: 4px 0;
+  letter-spacing: 0.3px;
 }
 
 .scan-button {
@@ -239,6 +321,8 @@ h1 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  display: flex;
+  align-items: center;
 }
 
 .result-badge {
@@ -263,4 +347,156 @@ h1 {
   text-align: center;
   font-size: 10px;
   color: #555;
+}
+
+/* v2.0 Controls Row */
+.controls-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.controls-row .scan-button {
+  flex: 1;
+}
+
+/* Fade Toggle Switch */
+.fade-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.fade-toggle input {
+  display: none;
+}
+
+.fade-toggle-slider {
+  width: 32px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 9px;
+  position: relative;
+  transition: all 0.3s ease;
+}
+
+.fade-toggle-slider::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #666;
+  top: 2px;
+  left: 2px;
+  transition: all 0.3s ease;
+}
+
+.fade-toggle input:checked + .fade-toggle-slider {
+  background: rgba(0, 255, 136, 0.3);
+}
+
+.fade-toggle input:checked + .fade-toggle-slider::after {
+  background: #00ff88;
+  transform: translateX(14px);
+  box-shadow: 0 0 6px rgba(0, 255, 136, 0.5);
+}
+
+.fade-toggle-label {
+  font-size: 10px;
+  color: #888;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* Detection Tags */
+.detection-tags {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.tag-amber {
+  background: rgba(255, 170, 0, 0.15);
+  color: #ffaa00;
+  border: 1px solid rgba(255, 170, 0, 0.3);
+}
+
+.tag-purple {
+  background: rgba(138, 43, 226, 0.15);
+  color: #aa66ff;
+  border: 1px solid rgba(138, 43, 226, 0.3);
+}
+
+.tag-orange {
+  background: rgba(255, 102, 0, 0.15);
+  color: #ff6600;
+  border: 1px solid rgba(255, 102, 0, 0.3);
+}
+
+/* Truth Summary */
+.truth-summary {
+  background: rgba(0, 255, 136, 0.05);
+  border: 1px solid rgba(0, 255, 136, 0.15);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.truth-summary.loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #00d4ff;
+  font-size: 11px;
+}
+
+.truth-header {
+  font-weight: 700;
+  font-size: 12px;
+  color: #00cc6a;
+  margin-bottom: 6px;
+}
+
+.truth-text {
+  font-size: 11px;
+  color: #bbb;
+  line-height: 1.5;
+}
+
+/* Mini Tags in Results */
+.mini-tag {
+  font-size: 8px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.mini-tag.amber {
+  background: rgba(255, 170, 0, 0.2);
+  color: #ffaa00;
+}
+
+.mini-tag.purple {
+  background: rgba(138, 43, 226, 0.2);
+  color: #aa66ff;
+}
+
+.mini-tag.orange {
+  background: rgba(255, 102, 0, 0.2);
+  color: #ff6600;
 }

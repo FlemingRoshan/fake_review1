@@ -17,10 +17,10 @@
     },
     "default_popup": "./popup.html"
   },
-  "version": "1.0.0",
+  "version": "3.0.0",
   "author": "Trust Engine Team",
-  "name": "The Trust Engine",
-  "description": "Real-time fake review detection for Amazon, Flipkart & Myntra",
+  "name": "DEV | The Trust Engine",
+  "description": "Real-time fake review detection for Amazon, Flipkart, Myntra & Meesho",
   "background": {
     "service_worker": "./static/background/index.ts"
   },
@@ -36,7 +36,8 @@
         "https://*.amazon.in/*",
         "https://*.amazon.co.uk/*",
         "https://*.flipkart.com/*",
-        "https://*.myntra.com/*"
+        "https://*.myntra.com/*",
+        "https://*.meesho.com/*"
       ],
       "js": [
         "..\\contents\\trust-badge.ts"
@@ -50,6 +51,7 @@
     "https://*.amazon.co.uk/*",
     "https://*.flipkart.com/*",
     "https://*.myntra.com/*",
+    "https://*.meesho.com/*",
     "http://localhost:8000/*"
   ]
 }

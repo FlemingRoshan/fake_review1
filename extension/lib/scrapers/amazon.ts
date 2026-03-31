@@ -1,8 +1,8 @@
 import type { SiteScraper, ScrapedReview, ProductInfo } from "../types"
 
 /**
- * Amazon Review Scraper
- * Targets Amazon.com and Amazon.in product review pages.
+ * Amazon Review Scraper v3.0
+ * Targets Amazon product review pages with image URL extraction.
  */
 export class AmazonScraper implements SiteScraper {
   canHandle(url: string): boolean {
@@ -47,8 +47,22 @@ export class AmazonScraper implements SiteScraper {
       const verifiedEl = el.querySelector('[data-hook="avp-badge"], .a-color-state')
       const isVerified = !!verifiedEl?.textContent?.toLowerCase().includes("verified")
 
+      // Image URLs (v3.0)
+      const imageUrls: string[] = []
+      const images = el.querySelectorAll(
+        '[data-hook="review-image-tile"] img, .review-image-tile-section img, .cr-lightbox-image-thumbnail img'
+      )
+      images.forEach((img) => {
+        const src = (img as HTMLImageElement).src || (img as HTMLImageElement).dataset.src
+        if (src) {
+          // Get full-res version if available (Amazon uses _SY88_ for thumbnails)
+          const fullRes = src.replace(/_SY\d+_/, "_SY500_")
+          imageUrls.push(fullRes)
+        }
+      })
+
       if (text.length > 0) {
-        reviews.push({ text, author, starRating, isVerified, elementId: uniqueId })
+        reviews.push({ text, author, starRating, isVerified, elementId: uniqueId, imageUrls })
       }
     })
 

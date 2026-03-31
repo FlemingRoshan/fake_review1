@@ -1,8 +1,8 @@
 {
   "name": "trust-engine-extension",
   "displayName": "The Trust Engine",
-  "version": "1.0.0",
-  "description": "Real-time fake review detection for Amazon, Flipkart & Myntra",
+  "version": "3.0.0",
+  "description": "Real-time fake review detection for Amazon, Flipkart, Myntra & Meesho",
   "author": "Trust Engine Team",
   "scripts": {
     "dev": "plasmo dev",
@@ -31,6 +31,7 @@
       "https://*.amazon.co.uk/*",
       "https://*.flipkart.com/*",
       "https://*.myntra.com/*",
+      "https://*.meesho.com/*",
       "http://localhost:8000/*"
     ]
   }

@@ -1,6 +1,7 @@
 """
-Metadata Model — XGBoost inference wrapper with SHAP explanations.
+Metadata Model v2.0 — XGBoost inference wrapper with SHAP explanations.
 Predicts bot probability from user behavioral metadata.
+Updated to support both v1 (5 features) and v2 (12 features) models.
 """
 
 import pickle
@@ -12,12 +13,22 @@ MODEL_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "models")
 MODEL_PATH = os.path.join(MODEL_DIR, "xgboost_metadata.pkl")
 SHAP_PATH = os.path.join(MODEL_DIR, "shap_explainer.pkl")
 
-FEATURE_COLS = [
+# v1 features (backward compat)
+FEATURE_COLS_V1 = [
     "account_age_days",
     "post_velocity",
     "is_verified",
     "avg_review_length",
     "rating_variance",
+]
+
+# v2 features (full ensemble)
+FEATURE_COLS_V2 = [
+    "account_age_days", "post_velocity", "is_verified",
+    "avg_review_length", "rating_variance",
+    "nlp_sentiment_score", "nlp_sentiment_match", "nlp_anomaly_count",
+    "max_similarity", "is_template_flag",
+    "burst_score", "is_burst_flag",
 ]
 
 # Human-readable feature descriptions
@@ -27,21 +38,33 @@ FEATURE_DESCRIPTIONS = {
     "is_verified": "Verification status",
     "avg_review_length": "Average review length",
     "rating_variance": "Rating consistency",
+    "nlp_sentiment_score": "Sentiment score",
+    "nlp_sentiment_match": "Sentiment-rating alignment",
+    "nlp_anomaly_count": "NLP anomaly count",
+    "max_similarity": "Text similarity score",
+    "is_template_flag": "Template bot flag",
+    "burst_score": "Burst score",
+    "is_burst_flag": "Burst detection flag",
 }
 
 _model = None
 _explainer = None
+_model_version = "v1"
 
 
 def load_model():
     """Load the trained XGBoost model and SHAP explainer."""
-    global _model, _explainer
+    global _model, _explainer, _model_version
     if _model is None:
         with open(MODEL_PATH, "rb") as f:
             _model = pickle.load(f)
         with open(SHAP_PATH, "rb") as f:
             _explainer = pickle.load(f)
-        print("✅ XGBoost metadata model loaded")
+        
+        # Detect model version by number of features
+        n_features = _model.n_features_in_ if hasattr(_model, "n_features_in_") else 5
+        _model_version = "v2" if n_features > 5 else "v1"
+        print(f"✅ XGBoost metadata model loaded ({_model_version}, {n_features} features)")
     return _model, _explainer
 
 
@@ -50,14 +73,17 @@ def predict(features: dict) -> tuple[float, list[str]]:
     Predict bot probability and generate SHAP-based explanations.
     
     Args:
-        features: dict with keys matching FEATURE_COLS
+        features: dict with keys matching FEATURE_COLS (v1 or v2)
         
     Returns:
         (bot_probability, list of human-readable reasons)
     """
     model, explainer = load_model()
     
-    # Build feature vector with defaults for missing values
+    # Use the appropriate feature set based on model version
+    feature_cols = FEATURE_COLS_V2 if _model_version == "v2" else FEATURE_COLS_V1
+    
+    # Build feature vector with defaults
     feature_values = {
         "account_age_days": features.get("account_age_days", 365),
         "post_velocity": features.get("post_velocity", 1.0),
@@ -66,21 +92,36 @@ def predict(features: dict) -> tuple[float, list[str]]:
         "rating_variance": features.get("rating_variance", 1.0),
     }
     
-    df = pd.DataFrame([feature_values])[FEATURE_COLS]
+    if _model_version == "v2":
+        feature_values.update({
+            "nlp_sentiment_score": features.get("nlp_sentiment_score", 0.5),
+            "nlp_sentiment_match": features.get("nlp_sentiment_match", 1),
+            "nlp_anomaly_count": features.get("nlp_anomaly_count", 0),
+            "max_similarity": features.get("max_similarity", 0.0),
+            "is_template_flag": features.get("is_template_flag", 0),
+            "burst_score": features.get("burst_score", 0.0),
+            "is_burst_flag": features.get("is_burst_flag", 0),
+        })
+    
+    df = pd.DataFrame([feature_values])[feature_cols]
     
     # Get prediction probability
     bot_prob = float(model.predict_proba(df)[0][1])
     
     # Get SHAP values for explanation
-    shap_values = explainer.shap_values(df)
-    if isinstance(shap_values, list):
-        shap_vals = shap_values[1][0]  # Bot class
-    else:
-        shap_vals = shap_values[0]
+    try:
+        shap_values = explainer.shap_values(df)
+        if isinstance(shap_values, list):
+            shap_vals = shap_values[1][0]  # Bot class
+        else:
+            shap_vals = shap_values[0]
+    except Exception:
+        # Fallback if SHAP fails
+        shap_vals = [0.0] * len(feature_cols)
     
     # Generate human-readable reasons from top SHAP contributors
     reasons = []
-    feature_impacts = list(zip(FEATURE_COLS, shap_vals, [feature_values[f] for f in FEATURE_COLS]))
+    feature_impacts = list(zip(feature_cols, shap_vals, [feature_values[f] for f in feature_cols]))
     feature_impacts.sort(key=lambda x: abs(x[1]), reverse=True)
     
     for feat_name, shap_val, feat_val in feature_impacts[:3]:
@@ -101,7 +142,12 @@ def predict(features: dict) -> tuple[float, list[str]]:
             reasons.append(f"Very short reviews (avg {int(feat_val)} chars)")
         elif feat_name == "rating_variance" and feat_val < 0.3:
             reasons.append("Suspiciously consistent ratings")
+        elif feat_name == "nlp_anomaly_count" and feat_val >= 2:
+            reasons.append(f"Multiple NLP anomalies detected ({int(feat_val)})")
+        elif feat_name == "nlp_sentiment_match" and feat_val == 0:
+            reasons.append("Sentiment contradicts star rating")
         elif shap_val > 0.05:
-            reasons.append(f"{FEATURE_DESCRIPTIONS[feat_name]}: suspicious pattern")
+            desc = FEATURE_DESCRIPTIONS.get(feat_name, feat_name)
+            reasons.append(f"{desc}: suspicious pattern")
     
     return bot_prob, reasons
